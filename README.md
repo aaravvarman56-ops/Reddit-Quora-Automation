@@ -246,6 +246,18 @@ python main.py publish --id reddit-abc123   # or just one
 python main.py history
 ```
 
+### Search and save only (no answers, no replies)
+If you just want to collect posts about a topic — without drafting or posting
+anything — use `reddit search`. It saves the results to a JSON file and prints
+them to the screen.
+```bash
+# 20 most RECENT posts about a topic, saved to data/reddit_search_results.json:
+python main.py reddit search --query "Commercial Interior Design" --limit 20 --sort new
+```
+- `--sort new` = most recent (also: `relevance`, `top`, `hot`, `comments`)
+- `--out path.json` = save somewhere else
+This command never comments or posts. It only reads and saves.
+
 ### Lower-level direct commands (optional)
 ```bash
 python main.py reddit post --subreddit test --title "Hi" --body "Hello"

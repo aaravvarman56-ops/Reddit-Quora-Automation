@@ -98,19 +98,21 @@ class RedditBot:
         log.info("Commented on post %s. Comment ID: %s", post_id, comment.id)
         return comment.id
 
-    def search(self, query: str, limit: int = 5) -> list[dict]:
+    def search(self, query: str, limit: int = 5, sort: str = "relevance") -> list[dict]:
         """
         Search Reddit (read-only) for posts matching `query`. This does NOT post
         anything — it only reads. Returns a list of plain dictionaries:
 
-            {"id", "title", "body", "url", "subreddit"}
+            {"id", "title", "body", "url", "subreddit", "author", "score",
+             "num_comments", "created_utc"}
 
-        We search across all of Reddit and sort by relevance.
+        `sort` controls ordering. Use "new" for the most RECENT posts, or
+        "relevance" (default), "top", "hot", or "comments".
         """
-        log.info("Searching Reddit for %r (up to %d results)...", query, limit)
+        log.info("Searching Reddit for %r (up to %d results, sort=%s)...", query, limit, sort)
         results: list[dict] = []
         # subreddit("all") + .search() queries the whole site.
-        for post in self._client().subreddit("all").search(query, sort="relevance", limit=limit):
+        for post in self._client().subreddit("all").search(query, sort=sort, limit=limit):
             results.append(
                 {
                     "id": post.id,
@@ -118,6 +120,10 @@ class RedditBot:
                     "body": post.selftext or "",
                     "url": f"https://reddit.com{post.permalink}",
                     "subreddit": str(post.subreddit),
+                    "author": str(post.author),
+                    "score": post.score,
+                    "num_comments": post.num_comments,
+                    "created_utc": post.created_utc,
                 }
             )
         log.info("Found %d Reddit post(s).", len(results))

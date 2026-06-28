@@ -32,9 +32,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
-from src.config import Config, ConfigError, load_config
+from src.config import PROJECT_ROOT, Config, ConfigError, load_config
 from src.logger import get_logger, setup_logging
 from src.rate_limiter import RateLimitExceeded, RateLimiter
 from src.workflow.drafts import (
@@ -88,6 +89,15 @@ def build_parser() -> argparse.ArgumentParser:
     # ---- lower-level direct actions ----
     reddit = sub.add_parser("reddit", help="Direct Reddit actions")
     reddit_actions = reddit.add_subparsers(dest="action", required=True)
+    r_search = reddit_actions.add_parser(
+        "search", help="Search and SAVE posts only (no replies, no drafts)")
+    r_search.add_argument("--query", required=True)
+    r_search.add_argument("--limit", type=int, default=20)
+    r_search.add_argument("--sort", default="new",
+                          choices=["new", "relevance", "top", "hot", "comments"],
+                          help="'new' = most recent (default).")
+    r_search.add_argument("--out", default=None,
+                          help="Where to save results. Default: data/reddit_search_results.json")
     r_post = reddit_actions.add_parser("post", help="Submit a text post")
     r_post.add_argument("--subreddit", required=True)
     r_post.add_argument("--title", required=True)
@@ -260,6 +270,35 @@ def _history() -> None:
     print(f"\n{len(entries)} answered post(s).\n")
 
 
+def _reddit_search(args, config: Config) -> None:
+    """Search Reddit and SAVE the posts to a JSON file. Never replies or drafts."""
+    from src.reddit.reddit_bot import RedditBot
+
+    log = get_logger(__name__)
+    out_path = Path(args.out) if args.out else (PROJECT_ROOT / "data" / "reddit_search_results.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    posts = RedditBot(config).search(args.query, limit=args.limit, sort=args.sort)
+
+    record = {
+        "query": args.query,
+        "sort": args.sort,
+        "count": len(posts),
+        "fetched_at": datetime.now().isoformat(timespec="seconds"),
+        "posts": posts,
+    }
+    out_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+
+    # Show the posts (the user asked to see them), but never reply to any.
+    print(f"\nSaved {len(posts)} post(s) for query '{args.query}' (sort={args.sort}) -> {out_path}\n")
+    print(f"{'#':<3} {'SUBREDDIT':<20} {'SCORE':>5}  TITLE")
+    print("-" * 80)
+    for i, p in enumerate(posts, start=1):
+        print(f"{i:<3} r/{p['subreddit'][:17]:<18} {p.get('score', 0):>5}  {p['title'][:46]}")
+    print(f"\nFull details (links, authors, comments) are in {out_path}\n")
+    log.info("Saved %d post(s) to %s. Nothing was posted.", len(posts), out_path)
+
+
 def _reddit_direct(args, config: Config, limiter: RateLimiter) -> None:
     from src.reddit.reddit_bot import RedditBot
     bot = RedditBot(config, limiter)
@@ -306,7 +345,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "history":
             _history()
         elif args.command == "reddit":
-            _reddit_direct(args, config, limiter)
+            if args.action == "search":
+                _reddit_search(args, config)
+            else:
+                _reddit_direct(args, config, limiter)
         elif args.command == "quora":
             _quora_direct(args, config, limiter)
     except ConfigError as error:
