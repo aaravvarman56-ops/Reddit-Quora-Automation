@@ -5,6 +5,10 @@ config.yaml
 # ---- Quora browser session data ----
 .quora_session/
 
+# ---- Generated drafts and answered-post history (your private content) ----
+drafts/*.json
+data/history.json
+
 # ---- Python virtual environment ----
 venv/
 .venv/

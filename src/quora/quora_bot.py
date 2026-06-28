@@ -39,6 +39,61 @@ class QuoraBot:
         self._config = config
         self._limiter = limiter or RateLimiter(config.rate_limit)
 
+    def search_questions(self, query: str, limit: int = 5) -> list[dict]:
+        """
+        Search Quora (read-only) for questions matching `query`. This opens a
+        browser, goes to Quora's search page, and collects question links. It
+        does NOT post anything. Returns a list of dictionaries:
+
+            {"id", "title", "body", "url"}
+
+        Note: Quora's layout changes often and may require you to be logged in,
+        so this is best-effort. If it finds nothing, try running with
+        `headless: false` in config.yaml to watch what happens.
+        """
+        from urllib.parse import quote_plus
+
+        from playwright.sync_api import sync_playwright  # noqa: WPS433
+
+        SESSION_DIR.mkdir(parents=True, exist_ok=True)
+        search_url = f"https://www.quora.com/search?q={quote_plus(query)}&type=question"
+        log.info("Searching Quora for %r ...", query)
+
+        results: list[dict] = []
+        with sync_playwright() as playwright:
+            context = playwright.chromium.launch_persistent_context(
+                user_data_dir=str(SESSION_DIR),
+                headless=self._config.quora_headless,
+            )
+            context.set_default_timeout(self._config.quora_timeout_ms)
+            page = context.pages[0] if context.pages else context.new_page()
+            try:
+                self._ensure_logged_in(page)
+                page.goto(search_url, wait_until="domcontentloaded")
+                page.wait_for_timeout(3000)  # let results load
+
+                # Question links on Quora point at /Question-Title URLs.
+                seen: set[str] = set()
+                for link in page.locator("a[href*='/']").all():
+                    href = link.get_attribute("href") or ""
+                    text = (link.inner_text() or "").strip()
+                    # Heuristic: real question links end with '?' in their text
+                    # and aren't navigation/profile links.
+                    if not text.endswith("?") or href in seen:
+                        continue
+                    full_url = href if href.startswith("http") else f"https://www.quora.com{href}"
+                    seen.add(href)
+                    results.append({"id": href.strip("/"), "title": text, "body": "", "url": full_url})
+                    if len(results) >= limit:
+                        break
+            except Exception as error:  # noqa: BLE001
+                log.error("Quora search failed: %s", error)
+            finally:
+                context.close()
+
+        log.info("Found %d Quora question(s).", len(results))
+        return results
+
     def answer_question(self, url: str, text: str) -> bool:
         """
         Post an answer containing `text` to the Quora question at `url`.

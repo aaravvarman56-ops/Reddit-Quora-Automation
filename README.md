@@ -34,15 +34,36 @@ A beginner-friendly Python toolkit for automating posts and comments on **Reddit
 
 ## What this project does
 
+The main workflow is **research → draft → review → approve → publish**. You stay
+in control: the bot finds questions and *drafts* answers, but **nothing is ever
+posted until you approve it and explicitly run `publish`.**
+
+```
+   research                 drafts                    publish
+ ┌──────────┐   saves    ┌──────────────┐  you say  ┌──────────────┐
+ │ search   │ ────────▶  │  pending     │  approve  │ posts ONLY   │
+ │ Reddit & │  drafts    │  drafts you  │ ────────▶ │ approved     │
+ │ Quora,   │            │  review &    │           │ drafts (and  │
+ │ draft AI │            │  can edit    │           │ records      │
+ │ answers  │            │              │  reject   │ history)     │
+ └──────────┘            └──────────────┘ ────────▶ └──────────────┘
+```
+
 | Feature | Reddit | Quora |
 |---|---|---|
-| Log in safely | ✅ Official API | ✅ Browser session |
-| Submit a post / answer | ✅ | ✅ |
-| Add a comment | ✅ | — |
-| Monitor a topic for new content | ✅ | — |
+| **Search** for questions about your topic | ✅ Official API | ✅ Browser |
+| **Draft** a helpful AI answer (Claude) | ✅ | ✅ |
+| **Save drafts** for your review | ✅ | ✅ |
+| **Never auto-publish** — waits for approval | ✅ | ✅ |
+| **History** of answered posts (no duplicates) | ✅ | ✅ |
 | Dry-run (test without posting) | ✅ | ✅ |
 | Rate limiting (avoid bans) | ✅ | ✅ |
 | Logging to a file | ✅ | ✅ |
+
+> **About the AI answers.** Drafting uses Claude via Anthropic's official API
+> (model `claude-opus-4-8`). This needs an API key (see setup). **No key? No
+> problem** — the project still works and gives you a fill-in-the-blank template
+> to write the answer yourself.
 
 ---
 
@@ -140,6 +161,17 @@ Reddit gives you free API keys. Here's how:
    - The value labelled **secret** — this is your **client secret**.
 6. Put them in your `.env` file along with your Reddit username and password.
 
+## Getting a Claude AI key (optional, for auto-drafting answers)
+
+The bot can draft answers for you using Claude. This is optional.
+
+1. Go to <https://console.anthropic.com/> and sign in.
+2. Open **API Keys** and create a new key.
+3. Copy it into `ANTHROPIC_API_KEY` in your `.env` file.
+
+If you skip this, `research` still works — it just gives you a template to write
+the answer yourself instead of an AI-written draft.
+
 ---
 
 ## Configuring the project
@@ -155,6 +187,7 @@ REDDIT_USERNAME=your_reddit_username
 REDDIT_PASSWORD=your_reddit_password
 QUORA_EMAIL=you@example.com
 QUORA_PASSWORD=your_quora_password
+ANTHROPIC_API_KEY=sk-ant-...   # optional, for AI-drafted answers
 ```
 
 ### `config.yaml` — your behavior settings (safe to share)
@@ -170,37 +203,55 @@ uploaded to GitHub by accident.
 
 ## How to run it
 
-The entry point is `main.py`. You tell it which platform and action to run.
+The entry point is `main.py`. Run `python main.py --help` to see all commands.
 
-> 💡 Keep `dry_run: true` in `config.yaml` for your first runs. The bot will log
-> exactly what it *would* do, without touching Reddit or Quora.
+> 💡 Keep `dry_run: true` in `config.yaml` for your first runs. Even the
+> `publish` step will only *pretend* to post until you set `dry_run: false`.
 
-### See all available commands
+### The everyday workflow (this is the important part)
+
+**Step 1 — Research.** Find posts/questions about your topic and draft answers.
+This searches Reddit and Quora and saves drafts. **It never posts anything.**
 ```bash
-python main.py --help
+# Uses your config 'topic' (Commercial Interior Design) by default:
+python main.py research
+
+# Or search for something specific, on one platform:
+python main.py research --query "office space planning" --platform reddit --limit 5
 ```
 
-### Reddit examples
+**Step 2 — Review the drafts.** See what was drafted, and read each one.
 ```bash
-# Submit a text post to a subreddit
-python main.py reddit post --subreddit test --title "Hello" --body "My first automated post"
+python main.py drafts list                       # see all drafts
+python main.py drafts show --id reddit-abc123     # read one in full
+```
+💡 Each draft is a file in the `drafts/` folder. You can open it in any text
+editor and **rewrite the answer yourself** before approving it.
 
-# Add a comment to a post (by its URL or ID)
+**Step 3 — Approve or reject.** Nothing gets published unless you approve it.
+```bash
+python main.py drafts approve --id reddit-abc123
+python main.py drafts reject  --id quora-xyz789
+```
+
+**Step 4 — Publish.** Post your approved drafts. While `dry_run: true`, this
+only shows what it *would* post. Set `dry_run: false` to publish for real.
+```bash
+python main.py publish                 # publish ALL approved drafts
+python main.py publish --id reddit-abc123   # or just one
+```
+
+**Step 5 — History.** See everything you've answered (so you never repeat one).
+```bash
+python main.py history
+```
+
+### Lower-level direct commands (optional)
+```bash
+python main.py reddit post --subreddit test --title "Hi" --body "Hello"
 python main.py reddit comment --post-id abc123 --text "Great post!"
-
-# Monitor a subreddit for new posts containing a keyword
-python main.py reddit monitor --subreddit learnpython --keyword "beginner"
+python main.py quora answer --url "https://www.quora.com/..." --text "My answer"
 ```
-
-### Quora examples
-```bash
-# Post an answer to a question (by its URL)
-python main.py quora answer --url "https://www.quora.com/some-question" --text "My helpful answer"
-```
-
-### Run from a file (batch mode)
-You can queue up several posts in `data/posts.example.json` and run them all.
-See that file for the format.
 
 ---
 
@@ -210,22 +261,30 @@ See that file for the format.
 Reddit-Quora-Automation/
 ├── README.md              ← you are here
 ├── requirements.txt       ← list of Python libraries to install
-├── .env.example           ← template for your secrets
-├── config.example.yaml    ← template for your settings
+├── .env.example           ← template for your secrets (keys, passwords)
+├── config.example.yaml    ← template for your settings (topic, delays, AI)
 ├── .gitignore             ← tells git which files to never upload
 ├── main.py                ← the program you run; reads commands and dispatches
 ├── src/                   ← all the actual code lives here
 │   ├── config.py          ← loads & validates .env and config.yaml
 │   ├── logger.py          ← sets up logging to screen + logs/app.log
+│   ├── rate_limiter.py    ← human-like delays + a safety cap on actions
 │   ├── reddit/
-│   │   └── reddit_bot.py  ← all Reddit actions (post, comment, monitor)
-│   └── quora/
-│       └── quora_bot.py   ← all Quora actions (login, answer)
+│   │   └── reddit_bot.py  ← Reddit actions (search, comment, post, monitor)
+│   ├── quora/
+│   │   └── quora_bot.py   ← Quora actions (search, login, answer)
+│   ├── ai/
+│   │   └── answer_generator.py  ← drafts answers with Claude (or a template)
+│   └── workflow/
+│       ├── drafts.py      ← save/list/approve drafts (one JSON file each)
+│       └── history.py     ← record of answered posts (no duplicates)
+├── drafts/                ← your generated drafts land here for review
 ├── data/
-│   └── posts.example.json ← example batch of posts to queue
+│   └── history.json       ← created automatically as you publish
 ├── logs/                  ← run logs are written here automatically
 └── tests/
-    └── test_config.py     ← a small automated test you can run
+    ├── test_config.py     ← tests for config & rate limiting
+    └── test_workflow.py   ← tests for the draft/approve workflow
 ```
 
 ---
@@ -255,6 +314,19 @@ you follow their terms and subreddit rules.
 **Q: Is the Quora part allowed?**
 Quora doesn't offer an API and its terms restrict automation. Use it at your own
 risk and sparingly. This project keeps it optional and dry-run by default.
+
+**Q: Can it post something without me approving it?**
+No. `research` only saves drafts. `publish` only posts drafts you have
+`approve`d, and only when you run it. With `dry_run: true` even `publish` just
+pretends. You are always the final gatekeeper.
+
+**Q: I don't like the AI's draft. Can I change it?**
+Yes. Open the draft's file in the `drafts/` folder, edit the `"answer"` text,
+save, then `approve` it. Your edited text is what gets posted.
+
+**Q: Do I need the Claude API key?**
+No — it's optional. Without it you get a template to write yourself. With it,
+answers are drafted for you automatically.
 
 **Q: How do I stop a running bot?**
 Press `Ctrl + C` in the terminal.

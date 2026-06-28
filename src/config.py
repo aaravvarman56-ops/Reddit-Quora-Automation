@@ -51,6 +51,12 @@ class Config:
     log_level: str = "INFO"
     rate_limit: RateLimitConfig = field(default_factory=RateLimitConfig)
 
+    # The subject you want to find and answer questions about.
+    topic: str = "Commercial Interior Design"
+
+    # How many results to gather per platform when researching.
+    search_limit: int = 5
+
     # Reddit behavior
     reddit_monitor_limit: int = 25
     reddit_auto_reply_text: str = ""
@@ -58,6 +64,10 @@ class Config:
     # Quora behavior
     quora_headless: bool = False
     quora_timeout_ms: int = 30000
+
+    # AI (answer drafting) behavior
+    ai_model: str = "claude-opus-4-8"
+    ai_effort: str = "medium"  # low | medium | high
 
     # Secrets (from .env) -- may be empty if the user only uses one platform.
     reddit_client_id: str = ""
@@ -67,6 +77,7 @@ class Config:
     reddit_user_agent: str = "reddit-quora-automation"
     quora_email: str = ""
     quora_password: str = ""
+    anthropic_api_key: str = ""
 
     # ------------------------------------------------------------------ #
     # Validation helpers
@@ -150,6 +161,7 @@ def load_config(
     rate_raw = raw.get("rate_limit", {}) or {}
     reddit_raw = raw.get("reddit", {}) or {}
     quora_raw = raw.get("quora", {}) or {}
+    ai_raw = raw.get("ai", {}) or {}
 
     return Config(
         dry_run=bool(raw.get("dry_run", True)),
@@ -159,10 +171,14 @@ def load_config(
             max_delay_seconds=float(rate_raw.get("max_delay_seconds", 20.0)),
             max_actions_per_run=int(rate_raw.get("max_actions_per_run", 10)),
         ),
+        topic=str(raw.get("topic", "Commercial Interior Design")),
+        search_limit=int(raw.get("search_limit", 5)),
         reddit_monitor_limit=int(reddit_raw.get("monitor_limit", 25)),
         reddit_auto_reply_text=str(reddit_raw.get("auto_reply_text", "")),
         quora_headless=bool(quora_raw.get("headless", False)),
         quora_timeout_ms=int(quora_raw.get("timeout_ms", 30000)),
+        ai_model=str(ai_raw.get("model", "claude-opus-4-8")),
+        ai_effort=str(ai_raw.get("effort", "medium")),
         # Secrets (os.getenv returns None if unset, so default to empty string).
         reddit_client_id=os.getenv("REDDIT_CLIENT_ID", ""),
         reddit_client_secret=os.getenv("REDDIT_CLIENT_SECRET", ""),
@@ -171,4 +187,5 @@ def load_config(
         reddit_user_agent=os.getenv("REDDIT_USER_AGENT", "reddit-quora-automation"),
         quora_email=os.getenv("QUORA_EMAIL", ""),
         quora_password=os.getenv("QUORA_PASSWORD", ""),
+        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", ""),
     )

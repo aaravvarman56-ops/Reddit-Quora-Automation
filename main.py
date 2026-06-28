@@ -3,18 +3,28 @@
 main.py
 =======
 
-This is the program you actually run. It reads commands from the terminal and
-calls the right bot. Try `python main.py --help` to see everything available.
+This is the program you run. It reads commands from the terminal and runs them.
+Try `python main.py --help` to see everything available.
 
-Examples:
-    python main.py reddit post --subreddit test --title "Hi" --body "Hello"
-    python main.py reddit comment --post-id abc123 --text "Nice!"
-    python main.py reddit monitor --subreddit learnpython --keyword beginner
-    python main.py quora answer --url "https://www.quora.com/..." --text "My answer"
-    python main.py run-batch --file data/posts.example.json
+The main workflow (research -> review -> approve -> publish):
 
-The structure below uses Python's built-in `argparse` to create a friendly
-command-line interface with subcommands.
+    # 1. Find posts/questions about your topic and DRAFT answers (never posts):
+    python main.py research --query "commercial interior design" --platform both
+
+    # 2. See what was drafted:
+    python main.py drafts list
+
+    # 3. Read one draft in full (and edit the file by hand if you like):
+    python main.py drafts show --id reddit-abc123
+
+    # 4. Approve the ones you like (or reject ones you don't):
+    python main.py drafts approve --id reddit-abc123
+    python main.py drafts reject  --id reddit-def456
+
+    # 5. Publish your APPROVED drafts (only posts when dry_run is false):
+    python main.py publish
+
+There are also lower-level commands (reddit/quora/run-batch) for direct actions.
 """
 
 from __future__ import annotations
@@ -27,84 +37,192 @@ from pathlib import Path
 from src.config import Config, ConfigError, load_config
 from src.logger import get_logger, setup_logging
 from src.rate_limiter import RateLimitExceeded, RateLimiter
+from src.workflow.drafts import (
+    STATUS_APPROVED,
+    STATUS_PUBLISHED,
+    STATUS_REJECTED,
+    Draft,
+    DraftStore,
+)
+from src.workflow.history import History
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Define all commands and their options."""
     parser = argparse.ArgumentParser(
         prog="main.py",
-        description="Automate Reddit (official API) and Quora (browser).",
+        description="Research, draft, review, and (only on approval) publish "
+                    "answers on Reddit and Quora.",
     )
-    subparsers = parser.add_subparsers(dest="platform", required=True)
+    sub = parser.add_subparsers(dest="command", required=True)
 
-    # ---- reddit ----
-    reddit = subparsers.add_parser("reddit", help="Reddit actions")
+    # ---- research: find posts/questions and draft answers (never posts) ----
+    research = sub.add_parser("research", help="Find posts/questions and draft answers")
+    research.add_argument("--query", default=None,
+                          help="What to search for. Defaults to your config 'topic'.")
+    research.add_argument("--platform", choices=["reddit", "quora", "both"], default="both")
+    research.add_argument("--limit", type=int, default=None,
+                          help="Max results per platform. Defaults to config 'search_limit'.")
+
+    # ---- drafts: review the proposed answers ----
+    drafts = sub.add_parser("drafts", help="Review and approve/reject drafts")
+    drafts_sub = drafts.add_subparsers(dest="drafts_action", required=True)
+    d_list = drafts_sub.add_parser("list", help="List drafts (optionally by status)")
+    d_list.add_argument("--status", default=None,
+                        help="Filter: pending, approved, rejected, or published.")
+    d_show = drafts_sub.add_parser("show", help="Show one draft in full")
+    d_show.add_argument("--id", required=True)
+    d_approve = drafts_sub.add_parser("approve", help="Approve a draft for publishing")
+    d_approve.add_argument("--id", required=True)
+    d_reject = drafts_sub.add_parser("reject", help="Reject a draft")
+    d_reject.add_argument("--id", required=True)
+
+    # ---- publish: post APPROVED drafts (only when dry_run is false) ----
+    publish = sub.add_parser("publish", help="Publish approved drafts")
+    publish.add_argument("--id", default=None,
+                         help="Publish just this draft. Omit to publish ALL approved drafts.")
+
+    # ---- history: see what has been answered ----
+    sub.add_parser("history", help="Show the record of answered posts")
+
+    # ---- lower-level direct actions ----
+    reddit = sub.add_parser("reddit", help="Direct Reddit actions")
     reddit_actions = reddit.add_subparsers(dest="action", required=True)
-
     r_post = reddit_actions.add_parser("post", help="Submit a text post")
-    r_post.add_argument("--subreddit", required=True, help="Subreddit name (no 'r/')")
+    r_post.add_argument("--subreddit", required=True)
     r_post.add_argument("--title", required=True)
     r_post.add_argument("--body", default="")
-
     r_comment = reddit_actions.add_parser("comment", help="Comment on a post")
-    r_comment.add_argument("--post-id", required=True, help="The post's ID, e.g. abc123")
+    r_comment.add_argument("--post-id", required=True)
     r_comment.add_argument("--text", required=True)
 
-    r_monitor = reddit_actions.add_parser("monitor", help="Watch a subreddit for a keyword")
-    r_monitor.add_argument("--subreddit", required=True)
-    r_monitor.add_argument("--keyword", required=True)
-
-    # ---- quora ----
-    quora = subparsers.add_parser("quora", help="Quora actions")
+    quora = sub.add_parser("quora", help="Direct Quora actions")
     quora_actions = quora.add_subparsers(dest="action", required=True)
-
     q_answer = quora_actions.add_parser("answer", help="Answer a question")
-    q_answer.add_argument("--url", required=True, help="Full URL of the Quora question")
+    q_answer.add_argument("--url", required=True)
     q_answer.add_argument("--text", required=True)
-
-    # ---- run-batch ----
-    batch = subparsers.add_parser("run-batch", help="Run many actions from a JSON file")
-    batch.add_argument("--file", required=True, help="Path to a JSON file of actions")
 
     return parser
 
 
-def _do_reddit(args, config: Config, limiter: RateLimiter) -> None:
-    """Dispatch a Reddit subcommand."""
-    from src.reddit.reddit_bot import RedditBot
-
-    bot = RedditBot(config, limiter)
-    if args.action == "post":
-        bot.submit_post(args.subreddit, args.title, args.body)
-    elif args.action == "comment":
-        bot.add_comment(args.post_id, args.text)
-    elif args.action == "monitor":
-        bot.monitor(args.subreddit, args.keyword)
-
-
-def _do_quora(args, config: Config, limiter: RateLimiter) -> None:
-    """Dispatch a Quora subcommand."""
-    from src.quora.quora_bot import QuoraBot
-
-    bot = QuoraBot(config, limiter)
-    if args.action == "answer":
-        bot.answer_question(args.url, args.text)
-
-
-def _run_batch(file_path: str, config: Config, limiter: RateLimiter) -> None:
-    """
-    Read a JSON file describing a list of actions and run each one.
-
-    See data/posts.example.json for the expected format.
-    """
+# ---------------------------------------------------------------------------
+# Command handlers
+# ---------------------------------------------------------------------------
+def _research(args, config: Config) -> None:
+    """Search each platform, draft an answer for each result, and save drafts.
+    This NEVER posts anything."""
     log = get_logger(__name__)
-    path = Path(file_path)
-    if not path.exists():
-        log.error("Batch file not found: %s", file_path)
-        return
+    from src.ai.answer_generator import AnswerGenerator
 
-    actions = json.loads(path.read_text(encoding="utf-8"))
-    log.info("Loaded %d action(s) from %s", len(actions), file_path)
+    query = args.query or config.topic
+    limit = args.limit or config.search_limit
+    store = DraftStore()
+    history = History()
+    generator = AnswerGenerator(config)
+
+    found: list[tuple[str, dict]] = []  # (platform, result)
+
+    if args.platform in ("reddit", "both"):
+        from src.reddit.reddit_bot import RedditBot
+        try:
+            for result in RedditBot(config).search(query, limit):
+                found.append(("reddit", result))
+        except ConfigError as error:
+            log.warning("Skipping Reddit search: %s", error)
+
+    if args.platform in ("quora", "both"):
+        from src.quora.quora_bot import QuoraBot
+        for result in QuoraBot(config).search_questions(query, limit):
+            found.append(("quora", result))
+
+    new_count = 0
+    for platform, result in found:
+        source_id = result["id"]
+        # Skip anything we've already drafted or already answered.
+        if store.exists_for_source(platform, source_id) or history.is_answered(platform, source_id):
+            log.info("Skipping already-seen %s post: %s", platform, result["title"][:60])
+            continue
+
+        log.info("Drafting answer for %s: %s", platform, result["title"][:80])
+        answer = generator.generate(result["title"], result.get("body", ""))
+
+        draft = Draft(
+            id=f"{platform}-{source_id}",
+            platform=platform,
+            source_id=source_id,
+            source_url=result["url"],
+            source_title=result["title"],
+            question=f"{result['title']}\n\n{result.get('body', '')}".strip(),
+            answer=answer,
+        )
+        store.save(draft)
+        new_count += 1
+
+    log.info("Research complete. %d new draft(s) created. "
+             "Review them with: python main.py drafts list", new_count)
+
+
+def _drafts(args) -> None:
+    """Handle drafts list/show/approve/reject."""
+    log = get_logger(__name__)
+    store = DraftStore()
+
+    if args.drafts_action == "list":
+        drafts = store.list_drafts(status=args.status)
+        if not drafts:
+            print("No drafts found. Run 'python main.py research' first.")
+            return
+        print(f"\n{'ID':<28} {'PLATFORM':<8} {'STATUS':<10} TITLE")
+        print("-" * 80)
+        for d in drafts:
+            print(f"{d.id:<28} {d.platform:<8} {d.status:<10} {d.source_title[:40]}")
+        print(f"\n{len(drafts)} draft(s). Use 'drafts show --id <ID>' to read one.\n")
+
+    elif args.drafts_action == "show":
+        draft = store.get(args.id)
+        if not draft:
+            log.error("No draft with id '%s'. Try 'drafts list'.", args.id)
+            return
+        print("\n" + "=" * 70)
+        print(f"ID:       {draft.id}")
+        print(f"Platform: {draft.platform}")
+        print(f"Status:   {draft.status}")
+        print(f"Source:   {draft.source_url}")
+        print(f"Title:    {draft.source_title}")
+        print("-" * 70)
+        print("QUESTION:\n" + draft.question)
+        print("-" * 70)
+        print("DRAFTED ANSWER (edit the file in drafts/ to change it):\n" + draft.answer)
+        print("=" * 70 + "\n")
+
+    elif args.drafts_action == "approve":
+        if store.set_status(args.id, STATUS_APPROVED):
+            print(f"Approved '{args.id}'. Publish it with: python main.py publish --id {args.id}")
+
+    elif args.drafts_action == "reject":
+        if store.set_status(args.id, STATUS_REJECTED):
+            print(f"Rejected '{args.id}'.")
+
+
+def _publish(args, config: Config, limiter: RateLimiter) -> None:
+    """Publish APPROVED drafts. Only actually posts when dry_run is false."""
+    log = get_logger(__name__)
+    store = DraftStore()
+    history = History()
+
+    if args.id:
+        draft = store.get(args.id)
+        targets = [draft] if draft else []
+        if draft and draft.status != STATUS_APPROVED:
+            log.warning("Draft '%s' is '%s', not 'approved'. Approve it first.",
+                        draft.id, draft.status)
+            return
+    else:
+        targets = store.list_drafts(status=STATUS_APPROVED)
+
+    if not targets:
+        print("No approved drafts to publish. Approve some with 'drafts approve --id <ID>'.")
+        return
 
     from src.quora.quora_bot import QuoraBot
     from src.reddit.reddit_bot import RedditBot
@@ -112,22 +230,50 @@ def _run_batch(file_path: str, config: Config, limiter: RateLimiter) -> None:
     reddit_bot = RedditBot(config, limiter)
     quora_bot = QuoraBot(config, limiter)
 
-    for index, item in enumerate(actions, start=1):
-        platform = item.get("platform")
-        action = item.get("action")
-        log.info("Batch item %d/%d: %s %s", index, len(actions), platform, action)
+    for draft in targets:
         try:
-            if platform == "reddit" and action == "post":
-                reddit_bot.submit_post(item["subreddit"], item["title"], item.get("body", ""))
-            elif platform == "reddit" and action == "comment":
-                reddit_bot.add_comment(item["post_id"], item["text"])
-            elif platform == "quora" and action == "answer":
-                quora_bot.answer_question(item["url"], item["text"])
-            else:
-                log.warning("Skipping unknown action: %s %s", platform, action)
+            log.info("Publishing draft '%s' (%s)...", draft.id, draft.platform)
+            if draft.platform == "reddit":
+                reddit_bot.add_comment(draft.source_id, draft.answer)
+            elif draft.platform == "quora":
+                quora_bot.answer_question(draft.source_url, draft.answer)
+
+            if not config.dry_run:
+                store.set_status(draft.id, STATUS_PUBLISHED)
+                history.add(draft.platform, draft.source_id, draft.source_url,
+                            draft.source_title)
         except RateLimitExceeded as error:
-            log.warning("Stopping batch early: %s", error)
+            log.warning("Stopping publish early: %s", error)
             break
+
+
+def _history() -> None:
+    """Print the answered-posts history."""
+    entries = History().all()
+    if not entries:
+        print("No answered posts yet.")
+        return
+    print(f"\n{'WHEN':<20} {'PLATFORM':<8} TITLE")
+    print("-" * 70)
+    for e in entries:
+        print(f"{e['published_at']:<20} {e['platform']:<8} {e['source_title'][:40]}")
+    print(f"\n{len(entries)} answered post(s).\n")
+
+
+def _reddit_direct(args, config: Config, limiter: RateLimiter) -> None:
+    from src.reddit.reddit_bot import RedditBot
+    bot = RedditBot(config, limiter)
+    if args.action == "post":
+        bot.submit_post(args.subreddit, args.title, args.body)
+    elif args.action == "comment":
+        bot.add_comment(args.post_id, args.text)
+
+
+def _quora_direct(args, config: Config, limiter: RateLimiter) -> None:
+    from src.quora.quora_bot import QuoraBot
+    bot = QuoraBot(config, limiter)
+    if args.action == "answer":
+        bot.answer_question(args.url, args.text)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -146,17 +292,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if config.dry_run:
         log.info("DRY-RUN is ON. Nothing will actually be posted. "
-                 "Set dry_run: false in config.yaml when you're ready.")
+                 "Set dry_run: false in config.yaml when you're ready to publish.")
 
     limiter = RateLimiter(config.rate_limit)
 
     try:
-        if args.platform == "reddit":
-            _do_reddit(args, config, limiter)
-        elif args.platform == "quora":
-            _do_quora(args, config, limiter)
-        elif args.platform == "run-batch":
-            _run_batch(args.file, config, limiter)
+        if args.command == "research":
+            _research(args, config)
+        elif args.command == "drafts":
+            _drafts(args)
+        elif args.command == "publish":
+            _publish(args, config, limiter)
+        elif args.command == "history":
+            _history()
+        elif args.command == "reddit":
+            _reddit_direct(args, config, limiter)
+        elif args.command == "quora":
+            _quora_direct(args, config, limiter)
     except ConfigError as error:
         log.error("%s", error)
         return 1

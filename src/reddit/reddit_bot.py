@@ -98,6 +98,31 @@ class RedditBot:
         log.info("Commented on post %s. Comment ID: %s", post_id, comment.id)
         return comment.id
 
+    def search(self, query: str, limit: int = 5) -> list[dict]:
+        """
+        Search Reddit (read-only) for posts matching `query`. This does NOT post
+        anything — it only reads. Returns a list of plain dictionaries:
+
+            {"id", "title", "body", "url", "subreddit"}
+
+        We search across all of Reddit and sort by relevance.
+        """
+        log.info("Searching Reddit for %r (up to %d results)...", query, limit)
+        results: list[dict] = []
+        # subreddit("all") + .search() queries the whole site.
+        for post in self._client().subreddit("all").search(query, sort="relevance", limit=limit):
+            results.append(
+                {
+                    "id": post.id,
+                    "title": post.title,
+                    "body": post.selftext or "",
+                    "url": f"https://reddit.com{post.permalink}",
+                    "subreddit": str(post.subreddit),
+                }
+            )
+        log.info("Found %d Reddit post(s).", len(results))
+        return results
+
     def monitor(self, subreddit: str, keyword: str) -> list[str]:
         """
         Scan the newest posts in a subreddit for `keyword` (case-insensitive) in

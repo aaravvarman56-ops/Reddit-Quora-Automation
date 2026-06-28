@@ -12,6 +12,10 @@ PyYAML==6.0.2
 # Controls a real browser for Quora (which has no official API).
 playwright==1.44.0
 
+# Claude AI client, used to draft helpful answers. Optional: the project still
+# runs without an API key (it falls back to a fill-in-the-blank template).
+anthropic==0.69.0
+
 # --- Development / testing (optional but recommended) ---
 
 # Runs the automated tests in the tests/ folder.

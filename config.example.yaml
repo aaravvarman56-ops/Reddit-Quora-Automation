@@ -13,6 +13,20 @@ dry_run: true
 # How chatty the logs are: DEBUG, INFO, WARNING, or ERROR.
 log_level: INFO
 
+# The subject you want to find and answer questions about.
+# 'research' uses this when you don't pass --query on the command line.
+topic: "Commercial Interior Design"
+
+# How many results to gather per platform when you run 'research'.
+search_limit: 5
+
+# --- AI answer drafting (used only if ANTHROPIC_API_KEY is set in .env) ---
+ai:
+  # Which Claude model writes the draft answers.
+  model: claude-opus-4-8
+  # How hard the model works: low (fast/cheap), medium, or high (best quality).
+  effort: medium
+
 # --- Rate limiting: pauses between actions so you look human and avoid bans ---
 rate_limit:
   # Minimum and maximum seconds to wait between actions. A random value in this
