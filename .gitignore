@@ -1,0 +1,26 @@
+# ---- Your private settings (NEVER upload these) ----
+.env
+config.yaml
+
+# ---- Quora browser session data ----
+.quora_session/
+
+# ---- Python virtual environment ----
+venv/
+.venv/
+env/
+
+# ---- Python cache / build artifacts ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ---- Logs ----
+logs/*.log
+
+# ---- OS / editor junk ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

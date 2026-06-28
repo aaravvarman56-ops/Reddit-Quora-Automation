@@ -1,0 +1,18 @@
+# --- Core libraries this project needs ---
+
+# Reddit's official API wrapper. Handles login, posting, comments, monitoring.
+praw==7.7.1
+
+# Loads secrets from your .env file into the program.
+python-dotenv==1.0.1
+
+# Reads the human-friendly config.yaml settings file.
+PyYAML==6.0.2
+
+# Controls a real browser for Quora (which has no official API).
+playwright==1.44.0
+
+# --- Development / testing (optional but recommended) ---
+
+# Runs the automated tests in the tests/ folder.
+pytest==8.2.0

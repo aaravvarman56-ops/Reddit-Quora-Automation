@@ -1,0 +1,39 @@
+# ============================================================================
+#  BEHAVIOR SETTINGS
+# ----------------------------------------------------------------------------
+#  Copy this file to a new file named  config.yaml  and adjust as you like.
+#  These settings are NOT secret (no passwords here), so they're easy to edit.
+# ============================================================================
+
+# THE MOST IMPORTANT SETTING.
+# true  = "dry run": the bot only PRINTS what it would do. Nothing is posted.
+# false = the bot really posts/comments. Only set false when you are sure!
+dry_run: true
+
+# How chatty the logs are: DEBUG, INFO, WARNING, or ERROR.
+log_level: INFO
+
+# --- Rate limiting: pauses between actions so you look human and avoid bans ---
+rate_limit:
+  # Minimum and maximum seconds to wait between actions. A random value in this
+  # range is chosen each time, which looks more natural than a fixed delay.
+  min_delay_seconds: 8
+  max_delay_seconds: 20
+  # Maximum number of actions allowed per run, as a safety cap.
+  max_actions_per_run: 10
+
+# --- Reddit-specific settings ---
+reddit:
+  # When monitoring, how many recent posts to scan each check.
+  monitor_limit: 25
+  # When monitoring, an optional reply to auto-send on a keyword match.
+  # Leave blank ("") to only log matches without replying.
+  auto_reply_text: ""
+
+# --- Quora-specific settings ---
+quora:
+  # false = you SEE the browser window (good for first login / debugging).
+  # true  = browser runs invisibly in the background.
+  headless: false
+  # How many milliseconds to wait for pages/elements before giving up.
+  timeout_ms: 30000
