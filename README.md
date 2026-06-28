@@ -246,7 +246,7 @@ python main.py publish --id reddit-abc123   # or just one
 python main.py history
 ```
 
-### Search and save only (no answers, no replies)
+### Search and save only (no answers, no replies) — NO API KEY NEEDED
 If you just want to collect posts about a topic — without drafting or posting
 anything — use `reddit search`. It saves the results to a JSON file and prints
 them to the screen.
@@ -254,8 +254,13 @@ them to the screen.
 # 20 most RECENT posts about a topic, saved to data/reddit_search_results.json:
 python main.py reddit search --query "Commercial Interior Design" --limit 20 --sort new
 ```
+- **No Reddit API keys?** No problem — this command uses Reddit's public
+  (no-login) search automatically. You only need an internet connection.
+- If you *do* have keys in your `.env`, it uses the official API instead
+  (more reliable and higher limits).
 - `--sort new` = most recent (also: `relevance`, `top`, `hot`, `comments`)
 - `--out path.json` = save somewhere else
+
 This command never comments or posts. It only reads and saves.
 
 ### Lower-level direct commands (optional)

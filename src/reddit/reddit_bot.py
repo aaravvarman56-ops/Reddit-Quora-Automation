@@ -129,6 +129,51 @@ class RedditBot:
         log.info("Found %d Reddit post(s).", len(results))
         return results
 
+    def search_public(self, query: str, limit: int = 20, sort: str = "new") -> list[dict]:
+        """
+        Search Reddit WITHOUT any API key, using Reddit's public JSON endpoint.
+
+        This is read-only and needs no login at all — it's the easiest option
+        if you can't (or don't want to) create Reddit API keys. It just needs an
+        internet connection. Returns the same dictionaries as `search()`.
+
+        Note: Reddit asks bots to send a descriptive "User-Agent". We send the
+        one from your config (REDDIT_USER_AGENT) or a sensible default.
+        """
+        import json as _json
+        import urllib.parse
+        import urllib.request
+
+        params = urllib.parse.urlencode(
+            {"q": query, "sort": sort, "limit": limit, "type": "link"}
+        )
+        url = f"https://www.reddit.com/search.json?{params}"
+        user_agent = self._config.reddit_user_agent or "reddit-quora-automation/1.0"
+        log.info("Searching Reddit (public, no login) for %r (sort=%s)...", query, sort)
+
+        request = urllib.request.Request(url, headers={"User-Agent": user_agent})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = _json.load(response)
+
+        results: list[dict] = []
+        for child in data.get("data", {}).get("children", []):
+            post = child.get("data", {})
+            results.append(
+                {
+                    "id": post.get("id", ""),
+                    "title": post.get("title", ""),
+                    "body": post.get("selftext", "") or "",
+                    "url": "https://reddit.com" + post.get("permalink", ""),
+                    "subreddit": post.get("subreddit", ""),
+                    "author": post.get("author", ""),
+                    "score": post.get("score", 0),
+                    "num_comments": post.get("num_comments", 0),
+                    "created_utc": post.get("created_utc", 0),
+                }
+            )
+        log.info("Found %d Reddit post(s).", len(results))
+        return results
+
     def monitor(self, subreddit: str, keyword: str) -> list[str]:
         """
         Scan the newest posts in a subreddit for `keyword` (case-insensitive) in

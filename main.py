@@ -278,7 +278,29 @@ def _reddit_search(args, config: Config) -> None:
     out_path = Path(args.out) if args.out else (PROJECT_ROOT / "data" / "reddit_search_results.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    posts = RedditBot(config).search(args.query, limit=args.limit, sort=args.sort)
+    bot = RedditBot(config)
+    have_keys = all([
+        config.reddit_client_id, config.reddit_client_secret,
+        config.reddit_username, config.reddit_password,
+    ])
+    try:
+        if have_keys:
+            # Use the official API (more reliable, higher limits) when keys exist.
+            posts = bot.search(args.query, limit=args.limit, sort=args.sort)
+        else:
+            # No keys? Fall back to the public, no-login search so it still works.
+            log.info("No Reddit API keys found in .env — using the public (no-login) search.")
+            posts = bot.search_public(args.query, limit=args.limit, sort=args.sort)
+    except Exception as error:  # noqa: BLE001 - show a friendly message, not a traceback
+        log.error("Could not reach Reddit: %s", error)
+        print(
+            "\nCould not reach Reddit. Common causes:\n"
+            "  - No internet connection.\n"
+            "  - Reddit is rate-limiting you (wait a minute and try again).\n"
+            "  - Your network blocks reddit.com.\n"
+            "If this keeps happening, try adding Reddit API keys to your .env file.\n"
+        )
+        return
 
     record = {
         "query": args.query,
